@@ -418,11 +418,18 @@ pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> 
             json!({
                 "sketch": "DemoShaftSketch",
                 "distance": 30.0,
-                "operation": "new",
-                "name": "DemoShaft"
+                "operation": "new"
             }),
         )?;
-        target_body = Some("DemoShaft".to_string());
+        let post_demo = host.run(
+            "document.inspect",
+            json!({"measure": false, "bodies": "names"}),
+        )?;
+        target_body = post_demo["bodies"]
+            .as_array()
+            .and_then(|bs| bs.first())
+            .and_then(|b| b.as_str().or_else(|| b["name"].as_str()))
+            .map(String::from);
     }
 
     // 4. Combinamos parámetros previos (si editamos) con los nuevos del diálogo
