@@ -143,9 +143,13 @@
       "plane": {
        "type": "string",
        "title": "Plano",
-       "enum": ["XY", "XZ", "YZ"],
-       "default": "XY",
-       "x-solidcraft-visible-when": { "field": "mode", "eq": "create" }
+       "default": "auto",
+       "oneOf": [
+        { "const": "auto", "title": "Automático (según eje de la pieza)" },
+        { "const": "XY", "title": "XY (Eje Z)" },
+        { "const": "XZ", "title": "XZ (Eje Y)" },
+        { "const": "YZ", "title": "YZ (Eje X)" }
+       ]
       }
      }
     }

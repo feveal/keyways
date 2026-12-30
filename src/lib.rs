@@ -121,6 +121,25 @@ fn decode_tag(name: &str) -> Option<(Kind, f64, f64, f64, f64, f64, String, u32,
     ))
 }
 
+/// Deduce el plano perpendicular al eje del cilindro comparando las dimensiones de su bbox.
+fn detect_cylinder_plane(min: [f64; 3], max: [f64; 3]) -> &'static str {
+    let dx = (max[0] - min[0]).abs();
+    let dy = (max[1] - min[1]).abs();
+    let dz = (max[2] - min[2]).abs();
+
+    let diff_xy = (dx - dy).abs();
+    let diff_xz = (dx - dz).abs();
+    let diff_yz = (dy - dz).abs();
+
+    if diff_yz < diff_xy && diff_yz < diff_xz {
+        "YZ"
+    } else if diff_xz < diff_xy && diff_xz < diff_yz {
+        "XZ"
+    } else {
+        "XY"
+    }
+}
+
 pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> {
     let mode = params
         .get("mode")
@@ -131,7 +150,105 @@ pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> 
         json!({"measure": true, "bodies": true, "timeline": true}),
     )?;
 
-    // En modo edición, buscamos KW
+    let plane_param = params
+        .get("plane")
+        .and_then(Value::as_str)
+        .unwrap_or("auto");
+    if !matches!(plane_param, "auto" | "XY" | "XZ" | "YZ") {
+        return Err(Failure::Input(
+            "plane",
+            "El plano debe ser auto, XY, XZ o YZ".into(),
+        ));
+    }
+
+    // 1. Leemos la selección ANTES de borrar nada en timeline (porque timeline.delete limpia la selección)
+    let sel_arr = doc["selection"].as_array();
+    let first_sel = sel_arr.and_then(|a| a.first());
+    let selected_body_name = first_sel
+        .and_then(|s| s["body"].as_str().map(String::from))
+        .or_else(|| {
+            doc["bodies"]
+                .as_array()
+                .and_then(|bs| bs.first())
+                .and_then(|b| b["name"].as_str().map(String::from))
+        });
+    let selected_point = first_sel.and_then(|s| s["point"].as_array()).map(|pt| {
+        [
+            pt[0].as_f64().unwrap_or(0.0),
+            pt[1].as_f64().unwrap_or(0.0),
+            pt[2].as_f64().unwrap_or(0.0),
+        ]
+    });
+
+    // Extraemos geometría del cuerpo seleccionado (centro, bbox, plano automático y diámetro clicado)
+    let mut auto_plane = "XY".to_string();
+    let mut auto_diameter: Option<f64> = None;
+    let mut auto_kind: Option<Kind> = None;
+    let mut center_3d = [0.0, 0.0, 0.0];
+    let mut axial_start = 0.0;
+
+    if let Some(ref b_name) = selected_body_name {
+        if let Some(body) = doc["bodies"]
+            .as_array()
+            .and_then(|bs| bs.iter().find(|b| b["name"] == *b_name))
+        {
+            if let (Some(com), Some(bmin), Some(bmax)) = (
+                body["center_of_mass"].as_array(),
+                body["bbox"]["min"].as_array(),
+                body["bbox"]["max"].as_array(),
+            ) {
+                let c = [
+                    com[0].as_f64().unwrap_or(0.0),
+                    com[1].as_f64().unwrap_or(0.0),
+                    com[2].as_f64().unwrap_or(0.0),
+                ];
+                let min = [
+                    bmin[0].as_f64().unwrap_or(0.0),
+                    bmin[1].as_f64().unwrap_or(0.0),
+                    bmin[2].as_f64().unwrap_or(0.0),
+                ];
+                let max = [
+                    bmax[0].as_f64().unwrap_or(0.0),
+                    bmax[1].as_f64().unwrap_or(0.0),
+                    bmax[2].as_f64().unwrap_or(0.0),
+                ];
+                center_3d = c;
+
+                let detected = detect_cylinder_plane(min, max);
+                auto_plane = if plane_param == "auto" {
+                    detected.to_string()
+                } else {
+                    plane_param.to_string()
+                };
+
+                axial_start = match auto_plane.as_str() {
+                    "XZ" => min[1],
+                    "YZ" => min[0],
+                    _ => min[2],
+                };
+
+                if let Some(p) = selected_point {
+                    let (r, outer_r) = match auto_plane.as_str() {
+                        "XZ" => ((p[0] - c[0]).hypot(p[2] - c[2]), (max[0] - min[0]) / 2.0),
+                        "YZ" => ((p[1] - c[1]).hypot(p[2] - c[2]), (max[1] - min[1]) / 2.0),
+                        _ => ((p[0] - c[0]).hypot(p[1] - c[1]), (max[0] - min[0]) / 2.0),
+                    };
+
+                    let d_raw = (2.0 * r * 20.0).round() / 20.0;
+                    if d_raw > 4.0 && d_raw <= 500.0 {
+                        auto_diameter = Some(d_raw);
+                        auto_kind = Some(if r < outer_r - 0.5 {
+                            Kind::HubKeyway
+                        } else {
+                            Kind::ShaftKeyway
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Si estamos en modo edición, localizamos el grupo KW|... (por selección en panel, cara 3D o último)
     let mut prev_state = None;
     if mode == "edit" {
         if let Some(tl) = doc["timeline"].as_array() {
@@ -150,11 +267,8 @@ pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> 
                 }
             }
 
-            // 1. Comprobar si el usuario seleccionó una operación directamente en el panel de operaciones (timeline)
-            let sel_arr = doc["selection"].as_array();
             let chosen_from_timeline = sel_arr.and_then(|arr| {
                 arr.iter().find_map(|s| {
-                    // Caso A: La selección trae directamente el "name" de la operación/boceto
                     if let Some(n) = s["name"].as_str() {
                         if decode_tag(n).is_some() {
                             let prefix: String =
@@ -162,7 +276,6 @@ pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> 
                             return candidates.iter().find(|(p, _)| p == &prefix).cloned();
                         }
                     }
-                    // Caso B: La selección trae el "id" numérico de la operación en la línea de tiempo
                     if let Some(sel_id) = s["id"].as_i64() {
                         if let Some(tl_item) =
                             tl.iter().find(|item| item["id"].as_i64() == Some(sel_id))
@@ -180,45 +293,22 @@ pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> 
                 })
             });
 
-            // 2. Si no seleccionó en el panel, buscar por punto 3D clicado en el visor, o tomar el último
+            // Filtramos candidatos que coincidan con el plano del cuerpo seleccionado (útil en conjuntos sinfín-corona)
+            let plane_filtered: Vec<_> = candidates
+                .iter()
+                .filter(|(_, data)| data.6 == auto_plane)
+                .cloned()
+                .collect();
+            let pool = if !plane_filtered.is_empty() {
+                &plane_filtered
+            } else {
+                &candidates
+            };
+
             let chosen = if chosen_from_timeline.is_some() {
                 chosen_from_timeline
-            } else if let Some(pt) = sel_arr
-                .and_then(|a| a.first())
-                .and_then(|s| s["point"].as_array())
-            {
-                let p = [
-                    pt[0].as_f64().unwrap_or(0.0),
-                    pt[1].as_f64().unwrap_or(0.0),
-                    pt[2].as_f64().unwrap_or(0.0),
-                ];
-                let b_name = doc["selection"][0]["body"].as_str().unwrap_or("");
-                let body = doc["bodies"]
-                    .as_array()
-                    .and_then(|bs| bs.iter().find(|b| b["name"] == b_name));
-                let c = body
-                    .and_then(|b| b["center_of_mass"].as_array())
-                    .map(|a| {
-                        [
-                            a[0].as_f64().unwrap_or(0.0),
-                            a[1].as_f64().unwrap_or(0.0),
-                            a[2].as_f64().unwrap_or(0.0),
-                        ]
-                    })
-                    .unwrap_or([0.0, 0.0, 0.0]);
-                let min = body
-                    .and_then(|b| b["bbox"]["min"].as_array())
-                    .map(|a| {
-                        [
-                            a[0].as_f64().unwrap_or(0.0),
-                            a[1].as_f64().unwrap_or(0.0),
-                            a[2].as_f64().unwrap_or(0.0),
-                        ]
-                    })
-                    .unwrap_or([0.0, 0.0, 0.0]);
-
-                candidates
-                    .iter()
+            } else if let Some(p) = selected_point {
+                pool.iter()
                     .min_by(|(_, a), (_, b)| {
                         let score = |data: &(
                             Kind,
@@ -235,16 +325,27 @@ pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> 
                         )|
                          -> f64 {
                             let (k_item, _, len, off, _, ang, ref pl, _, _, _, _) = *data;
-                            let (ax_click, ax_start, ang_click) = match pl.as_str() {
-                                "XZ" => {
-                                    (p[1], min[1], (-p[2] + c[2]).atan2(p[0] - c[0]).to_degrees())
-                                }
-                                "YZ" => {
-                                    (p[0], min[0], (p[2] - c[2]).atan2(p[1] - c[1]).to_degrees())
-                                }
-                                _ => (p[2], min[2], (p[1] - c[1]).atan2(p[0] - c[0]).to_degrees()),
+                            let (ax_click, ang_click) = match pl.as_str() {
+                                "XZ" => (
+                                    p[1],
+                                    (-p[2] + center_3d[2])
+                                        .atan2(p[0] - center_3d[0])
+                                        .to_degrees(),
+                                ),
+                                "YZ" => (
+                                    p[0],
+                                    (p[2] - center_3d[2])
+                                        .atan2(p[1] - center_3d[1])
+                                        .to_degrees(),
+                                ),
+                                _ => (
+                                    p[2],
+                                    (p[1] - center_3d[1])
+                                        .atan2(p[0] - center_3d[0])
+                                        .to_degrees(),
+                                ),
                             };
-                            let z0 = ax_start + off;
+                            let z0 = axial_start + off;
                             let z1 = z0 + len;
                             let z_dist = if ax_click < z0 {
                                 z0 - ax_click
@@ -271,7 +372,7 @@ pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> 
                     })
                     .cloned()
             } else {
-                candidates.last().cloned()
+                pool.last().cloned()
             };
 
             if let Some((prefix, data)) = chosen {
@@ -296,27 +397,12 @@ pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> 
         }
     }
 
-    // Re-inspeccionamos el documento tras borrar (si hubo edición) para tener la geometría limpia
-    let doc = if mode == "edit" {
-        host.run("document.inspect", json!({"measure": true, "bodies": true}))?
-    } else {
-        doc
-    };
-
-    let mut plane = match params.get("plane").and_then(Value::as_str).unwrap_or("XY") {
-        "XY" => "XY".to_string(),
-        "XZ" => "XZ".to_string(),
-        "YZ" => "YZ".to_string(),
-        _ => {
-            return Err(Failure::Input(
-                "plane",
-                "El plano debe ser XY, XZ o YZ".into(),
-            ))
-        }
-    };
-
+    // 3. Si estamos en modo "create" y el documento está vacío, creamos eje de demostración
     let is_empty_doc = doc["bodies"].as_array().is_none_or(|bs| bs.is_empty());
-    let doc = if mode == "create" && is_empty_doc {
+    let mut plane = auto_plane;
+    let mut target_body = selected_body_name;
+
+    if mode == "create" && is_empty_doc {
         host.progress(0.1, "Creando eje base de demostración (Ø20 mm)");
         host.run(
             "sketch.create",
@@ -336,102 +422,10 @@ pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> 
                 "name": "DemoShaft"
             }),
         )?;
-        host.run("document.inspect", json!({"measure": true, "bodies": true}))?
-    } else {
-        doc
-    };
-
-    let sel = doc["selection"].as_array().and_then(|a| a.first());
-    let mut target_body: Option<String> = None;
-    let mut auto_diameter: Option<f64> = None;
-    let mut auto_kind: Option<Kind> = None;
-    let mut center_3d = [0.0, 0.0, 0.0];
-    let mut axial_start = 0.0;
-
-    // Tomamos el cuerpo seleccionado, o el primero visible si estamos editando sin selección activa
-    let active_body_name = sel
-        .and_then(|s| s["body"].as_str().map(String::from))
-        .or_else(|| {
-            doc["bodies"]
-                .as_array()
-                .and_then(|bs| bs.first())
-                .and_then(|b| b["name"].as_str().map(String::from))
-        });
-
-    if let Some(b_name) = active_body_name {
-        target_body = Some(b_name.clone());
-        if let Some(body) = doc["bodies"]
-            .as_array()
-            .and_then(|bs| bs.iter().find(|b| b["name"] == b_name))
-        {
-            if let (Some(com), Some(bmin), Some(bmax)) = (
-                body["center_of_mass"].as_array(),
-                body["bbox"]["min"].as_array(),
-                body["bbox"]["max"].as_array(),
-            ) {
-                let c = [
-                    com[0].as_f64().unwrap_or(0.0),
-                    com[1].as_f64().unwrap_or(0.0),
-                    com[2].as_f64().unwrap_or(0.0),
-                ];
-                let min = [
-                    bmin[0].as_f64().unwrap_or(0.0),
-                    bmin[1].as_f64().unwrap_or(0.0),
-                    bmin[2].as_f64().unwrap_or(0.0),
-                ];
-                let max = [
-                    bmax[0].as_f64().unwrap_or(0.0),
-                    bmax[1].as_f64().unwrap_or(0.0),
-                    bmax[2].as_f64().unwrap_or(0.0),
-                ];
-                center_3d = c;
-
-                if let Some(pt) = sel.and_then(|s| s["point"].as_array()) {
-                    let p = [
-                        pt[0].as_f64().unwrap_or(0.0),
-                        pt[1].as_f64().unwrap_or(0.0),
-                        pt[2].as_f64().unwrap_or(0.0),
-                    ];
-                    let (r, outer_r, ax0) = match plane.as_str() {
-                        "XZ" => (
-                            (p[0] - c[0]).hypot(p[2] - c[2]),
-                            (max[0] - min[0]) / 2.0,
-                            min[1],
-                        ),
-                        "YZ" => (
-                            (p[1] - c[1]).hypot(p[2] - c[2]),
-                            (max[1] - min[1]) / 2.0,
-                            min[0],
-                        ),
-                        _ => (
-                            (p[0] - c[0]).hypot(p[1] - c[1]),
-                            (max[0] - min[0]) / 2.0,
-                            min[2],
-                        ),
-                    };
-
-                    let d_raw = (2.0 * r * 20.0).round() / 20.0;
-                    if d_raw > 4.0 && d_raw <= 500.0 {
-                        auto_diameter = Some(d_raw);
-                        axial_start = ax0;
-                        auto_kind = Some(if r < outer_r - 0.5 {
-                            Kind::HubKeyway
-                        } else {
-                            Kind::ShaftKeyway
-                        });
-                    }
-                } else {
-                    axial_start = match plane.as_str() {
-                        "XZ" => min[1],
-                        "YZ" => min[0],
-                        _ => min[2],
-                    };
-                }
-            }
-        }
+        target_body = Some("DemoShaft".to_string());
     }
 
-    // Mezclar valores previos (si es edición) con los nuevos inputs
+    // 4. Combinamos parámetros previos (si editamos) con los nuevos del diálogo
     let diam_in = num(params, "diameter", 0.0)?;
     let len_in = num(params, "length", 15.0)?;
     let off_in = num(params, "offset", 0.0)?;
@@ -452,10 +446,25 @@ pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> 
     ) = if let Some((p_kind, p_d, p_len, p_off, p_cl, p_ang, p_plane, p_z, p_min, p_w, p_ta)) =
         prev_state
     {
-        plane = p_plane;
+        if plane_param == "auto" {
+            plane = p_plane;
+        }
+        // Si en edición el usuario dejó diámetro = 0 pero seleccionó directamente la cara cilíndrica
+        // del agujero/eje (no una cara plana del chavetero), adoptamos ese nuevo diámetro
+        let edited_d = if diam_in > 0.0 {
+            diam_in
+        } else if let (Some(ad), Some(ak)) = (auto_diameter, auto_kind) {
+            if ak == p_kind && (ad - p_d).abs() > 0.05 {
+                ad
+            } else {
+                p_d
+            }
+        } else {
+            p_d
+        };
         (
             p_kind,
-            if diam_in > 0.0 { diam_in } else { p_d },
+            edited_d,
             if len_in > 0.0 { len_in } else { p_len },
             if off_in >= 0.0 { off_in } else { p_off },
             if cl_in > 0.0 { cl_in } else { p_cl },
