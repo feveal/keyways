@@ -2,7 +2,7 @@
  "id": "keyways",
  "name": "Keyways & Splines",
  "version": "0.2.0",
- "description": "Chaveteros normalizados DIN 6885-1 y palieres estriados DIN 5481 / ISO 14 para agujeros y ejes.",
+"description": "Standardized parallel keyways (DIN 6885-1) and splined shafts/hubs (DIN 5481 / ISO 14) with automatic face detection and non-destructive editing.",
  "capabilities": ["commands@0.1"],
  "runtime": {
   "module": "keyways.wasm",

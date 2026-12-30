@@ -315,6 +315,32 @@ pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> 
         }
     };
 
+    let is_empty_doc = doc["bodies"].as_array().is_none_or(|bs| bs.is_empty());
+    let doc = if mode == "create" && is_empty_doc {
+        host.progress(0.1, "Creando eje base de demostración (Ø20 mm)");
+        host.run(
+            "sketch.create",
+            json!({"plane": plane, "name": "DemoShaftSketch"}),
+        )?;
+        host.run(
+            "sketch.circle.center",
+            json!({"center": [0.0, 0.0], "radius": 10.0}),
+        )?;
+        host.run("sketch.finish", json!({}))?;
+        host.run(
+            "solid.extrude",
+            json!({
+                "sketch": "DemoShaftSketch",
+                "distance": 30.0,
+                "operation": "new",
+                "name": "DemoShaft"
+            }),
+        )?;
+        host.run("document.inspect", json!({"measure": true, "bodies": true}))?
+    } else {
+        doc
+    };
+
     let sel = doc["selection"].as_array().and_then(|a| a.first());
     let mut target_body: Option<String> = None;
     let mut auto_diameter: Option<f64> = None;
@@ -448,17 +474,23 @@ pub fn run_entry(host: &mut dyn Host, params: &Value) -> Result<Value, Failure> 
         }
         let d = if diam_in > 0.0 {
             diam_in
+        } else if let Some(ad) = auto_diameter {
+            ad
+        } else if is_empty_doc {
+            20.0
         } else {
-            auto_diameter.ok_or_else(|| {
-                Failure::Input(
-                    "diameter",
-                    "Selecciona una cara cilíndrica o introduce un diámetro > 6 mm".into(),
-                )
-            })?
+            return Err(Failure::Input(
+                "diameter",
+                "Selecciona una cara cilíndrica o introduce un diámetro > 6 mm".into(),
+            ));
         };
         let ty_str = params.get("type").and_then(Value::as_str).unwrap_or("auto");
         let k = match ty_str {
-            "auto" => auto_kind.unwrap_or(Kind::HubKeyway),
+            "auto" => auto_kind.unwrap_or(if is_empty_doc {
+                Kind::ShaftKeyway
+            } else {
+                Kind::HubKeyway
+            }),
             other => Kind::from_str(other)
                 .ok_or_else(|| Failure::Input("type", format!("Tipo desconocido: {other}")))?,
         };
