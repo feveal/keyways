@@ -1,8 +1,8 @@
 {
  "id": "keyways",
  "name": "Keyways & Splines",
- "version": "0.1.0",
- "description": "Chaveteros normalizados DIN 6885-1 para agujeros y ejes.",
+ "version": "0.2.0",
+ "description": "Chaveteros normalizados DIN 6885-1 y palieres estriados DIN 5481 / ISO 14 para agujeros y ejes.",
  "capabilities": ["commands@0.1"],
  "runtime": {
   "module": "keyways.wasm",
@@ -14,9 +14,9 @@
    "sketch.line",
    "solid.extrude",
    "solid.fillet",
-   "solid.pattern.circular"
+   "solid.pattern.circular",
+   "timeline.delete"
   ],
-
   "limits": {
    "fuel": 10000000000,
    "memory_mib": 32,
@@ -33,8 +33,17 @@
      "type": "object",
      "x-solidcraft-icon": "icons/keyway.svg",
      "x-solidcraft-field-order": "declared",
-     "required": ["type"],
+     "required": ["mode"],
      "properties": {
+      "mode": {
+       "type": "string",
+       "title": "Acción Crear/Editar - Seleccione Opción",
+       "default": "create",
+       "oneOf": [
+        { "const": "create", "title": "Crear nuevo chavetero / palier" },
+        { "const": "edit", "title": "Editar / Redimensionar seleccionado" }
+       ]
+      },
       "type": {
        "type": "string",
        "title": "Tipo",
@@ -47,7 +56,15 @@
         { "const": "spline_tri_hub", "title": "Palier triangular en agujero (DIN 5481)" },
         { "const": "spline_rect_shaft", "title": "Palier rectangular en eje (ISO 14 / DIN 5462)" },
         { "const": "spline_rect_hub", "title": "Palier rectangular en agujero (ISO 14 / DIN 5462)" }
-       ]
+       ],
+       "x-solidcraft-visible-when": { "field": "mode", "eq": "create" }
+      },
+      "diameter": {
+       "type": "number",
+       "title": "Diámetro nominal (mm, 0 = Auto / Mantener)",
+       "default": 0,
+       "minimum": 0,
+       "maximum": 500
       },
       "teeth": {
        "type": "integer",
@@ -55,7 +72,10 @@
        "default": 0,
        "minimum": 0,
        "maximum": 120,
-       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_tri_shaft", "spline_tri_hub", "spline_rect_shaft", "spline_rect_hub"] }
+       "x-solidcraft-visible-when": {
+        "field": "type",
+        "in": ["spline_tri_shaft", "spline_tri_hub", "spline_rect_shaft", "spline_rect_hub"]
+       }
       },
       "minor_diameter": {
        "type": "number",
@@ -63,7 +83,10 @@
        "default": 0,
        "minimum": 0,
        "maximum": 500,
-       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_tri_shaft", "spline_tri_hub", "spline_rect_shaft", "spline_rect_hub"] }
+       "x-solidcraft-visible-when": {
+        "field": "type",
+        "in": ["spline_tri_shaft", "spline_tri_hub", "spline_rect_shaft", "spline_rect_hub"]
+       }
       },
       "spline_width": {
        "type": "number",
@@ -71,7 +94,10 @@
        "default": 0,
        "minimum": 0,
        "maximum": 100,
-       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_rect_shaft", "spline_rect_hub"] }
+       "x-solidcraft-visible-when": {
+        "field": "type",
+        "in": ["spline_rect_shaft", "spline_rect_hub"]
+       }
       },
       "tooth_angle": {
        "type": "number",
@@ -79,53 +105,26 @@
        "default": 60,
        "minimum": 30,
        "maximum": 110,
-       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_tri_shaft", "spline_tri_hub"] }
+       "x-solidcraft-visible-when": {
+        "field": "type",
+        "in": ["spline_tri_shaft", "spline_tri_hub"]
+       }
       },
-
-      "teeth": {
-       "type": "integer",
-       "title": "Número de dientes (Z)",
-       "default": 24,
-       "minimum": 6,
-       "maximum": 120,
-       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_tri_shaft", "spline_tri_hub"] }
-      },
-      "minor_diameter": {
-       "type": "number",
-       "title": "Diámetro interior valle (mm, 0 = Auto)",
-       "default": 0,
-       "minimum": 0,
-       "maximum": 500,
-       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_tri_shaft", "spline_tri_hub"] }
-      },
-      "tooth_angle": {
-       "type": "number",
-       "title": "Ángulo de diente (°)",
-       "default": 60,
-       "minimum": 30,
-       "maximum": 110,
-       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_tri_shaft", "spline_tri_hub"] }
-      },
-
-      "diameter": {
-       "type": "number",
-       "title": "Diámetro nominal (mm, 0 = Auto)",
-       "default": 0,
-       "minimum": 0,
-       "maximum": 150
-      },
-
       "length": {
        "type": "number",
-       "title": "Longitud de corte (mm)",
+       "title": "Longitud de corte (mm, 0 = Mantener al editar)",
        "default": 15,
-       "exclusiveMinimum": 0
+       "minimum": 0
       },
       "offset": {
        "type": "number",
-       "title": "Distancia desde extremo (mm, 0 = en el extremo)",
+       "title": "Distancia desde extremo (mm, 0 = extremo, -1 = mantener al editar)",
        "default": 0,
-       "minimum": 0
+       "minimum": -1,
+       "x-solidcraft-defaults": [
+        { "when": { "field": "mode", "eq": "edit" }, "value": -1 },
+        { "when": { "field": "mode", "eq": "create" }, "value": 0 }
+       ]
       },
       "clearance": {
        "type": "number",
@@ -145,7 +144,8 @@
        "type": "string",
        "title": "Plano",
        "enum": ["XY", "XZ", "YZ"],
-       "default": "XY"
+       "default": "XY",
+       "x-solidcraft-visible-when": { "field": "mode", "eq": "create" }
       }
      }
     }

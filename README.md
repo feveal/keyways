@@ -25,6 +25,8 @@ A native WebAssembly (WASM) plugin for **SolidCraft** that generates standardize
   
 * **3D Printing Clearance:** Optional radial/width clearance offset for tight or loose fits.
 
+* **Edit / Resize Mode:** Modify existing keyways or splines non-destructively by selecting either a face in the 3D viewport or the feature directly in the timeline panel, then switching **Action** to **Edit / Resize**. You can update the diameter, cut length, clearance, or axial distance from the end (`0` moves it flush to the end, `-1` keeps the current offset).
+
 ## Installation
 
 ### From GitHub URL (Recommended)
@@ -44,6 +46,10 @@ A native WebAssembly (WASM) plugin for **SolidCraft** that generates standardize
 2. *(Optional)* Click on the cylindrical face of the shaft or hole to auto-detect its diameter and center.
 3. Launch **Keyway** from the ribbon or menu, adjust the parameters (length, distance from end, clearance, or spline type), and confirm.
 
+### Editing an Existing Feature
+1. Click on any face of the keyway/spline in the 3D viewport **or** select its operation in the timeline panel.
+2. Open **Keyway**, switch **Action** to **Edit / Resize**, enter the updated dimensions (leave `0` or `-1` to keep existing values), and confirm.
+
 ## Building from Source
 
 Requires Rust (`wasm32-unknown-unknown` target) and `wasm-tools`:
@@ -55,3 +61,7 @@ cargo install wasm-tools
 ```
 
 This generates `keyways-<version>.zip` ready to be installed in SolidCraft.
+
+---
+
+See [CHANGELOG.md](CHANGELOG.md) for version history.
