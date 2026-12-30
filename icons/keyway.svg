@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Keyways</title>
+  <path d="M 32 10.45 A 23.95 23.95 0 1 0 32 58.35 A 23.95 23.95 0 1 0 32 10.45 Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 25.64 4.59 L 38.44 4.59 Q 39.86 4.59 39.86 6.01 L 39.86 15.10 Q 39.86 16.52 38.44 16.52 L 25.64 16.52 Q 24.22 16.52 24.22 15.10 L 24.22 6.01 Q 24.22 4.59 25.64 4.59 Z" fill="#328bd3" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
+

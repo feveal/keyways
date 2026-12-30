@@ -1,0 +1,155 @@
+{
+ "id": "keyways",
+ "name": "Keyways & Splines",
+ "version": "0.1.0",
+ "description": "Chaveteros normalizados DIN 6885-1 para agujeros y ejes.",
+ "capabilities": ["commands@0.1"],
+ "runtime": {
+  "module": "keyways.wasm",
+  "commands": [
+   "document.inspect",
+   "sketch.circle.center",
+   "sketch.create",
+   "sketch.finish",
+   "sketch.line",
+   "solid.extrude",
+   "solid.fillet",
+   "solid.pattern.circular"
+  ],
+
+  "limits": {
+   "fuel": 10000000000,
+   "memory_mib": 32,
+   "deadline_ms": 10000
+  },
+  "entries": [
+   {
+    "name": "keyway",
+    "slots": [
+     { "kind": "menu", "name": "Keyway" },
+     { "kind": "ribbon", "name": "Keyway" }
+    ],
+    "input_schema": {
+     "type": "object",
+     "x-solidcraft-icon": "icons/keyway.svg",
+     "x-solidcraft-field-order": "declared",
+     "required": ["type"],
+     "properties": {
+      "type": {
+       "type": "string",
+       "title": "Tipo",
+       "default": "auto",
+       "oneOf": [
+        { "const": "auto", "title": "Chavetero automático (según cara)" },
+        { "const": "hub", "title": "Chavetero en agujero (DIN 6885)" },
+        { "const": "shaft", "title": "Chavetero en eje (DIN 6885)" },
+        { "const": "spline_tri_shaft", "title": "Palier triangular en eje (DIN 5481)" },
+        { "const": "spline_tri_hub", "title": "Palier triangular en agujero (DIN 5481)" },
+        { "const": "spline_rect_shaft", "title": "Palier rectangular en eje (ISO 14 / DIN 5462)" },
+        { "const": "spline_rect_hub", "title": "Palier rectangular en agujero (ISO 14 / DIN 5462)" }
+       ]
+      },
+      "teeth": {
+       "type": "integer",
+       "title": "Número de dientes/estrías (0 = Auto ISO 14)",
+       "default": 0,
+       "minimum": 0,
+       "maximum": 120,
+       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_tri_shaft", "spline_tri_hub", "spline_rect_shaft", "spline_rect_hub"] }
+      },
+      "minor_diameter": {
+       "type": "number",
+       "title": "Diámetro interior valle (mm, 0 = Auto)",
+       "default": 0,
+       "minimum": 0,
+       "maximum": 500,
+       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_tri_shaft", "spline_tri_hub", "spline_rect_shaft", "spline_rect_hub"] }
+      },
+      "spline_width": {
+       "type": "number",
+       "title": "Ancho de estría B (mm, 0 = Auto ISO 14)",
+       "default": 0,
+       "minimum": 0,
+       "maximum": 100,
+       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_rect_shaft", "spline_rect_hub"] }
+      },
+      "tooth_angle": {
+       "type": "number",
+       "title": "Ángulo de diente (°)",
+       "default": 60,
+       "minimum": 30,
+       "maximum": 110,
+       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_tri_shaft", "spline_tri_hub"] }
+      },
+
+      "teeth": {
+       "type": "integer",
+       "title": "Número de dientes (Z)",
+       "default": 24,
+       "minimum": 6,
+       "maximum": 120,
+       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_tri_shaft", "spline_tri_hub"] }
+      },
+      "minor_diameter": {
+       "type": "number",
+       "title": "Diámetro interior valle (mm, 0 = Auto)",
+       "default": 0,
+       "minimum": 0,
+       "maximum": 500,
+       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_tri_shaft", "spline_tri_hub"] }
+      },
+      "tooth_angle": {
+       "type": "number",
+       "title": "Ángulo de diente (°)",
+       "default": 60,
+       "minimum": 30,
+       "maximum": 110,
+       "x-solidcraft-visible-when": { "field": "type", "in": ["spline_tri_shaft", "spline_tri_hub"] }
+      },
+
+      "diameter": {
+       "type": "number",
+       "title": "Diámetro nominal (mm, 0 = Auto)",
+       "default": 0,
+       "minimum": 0,
+       "maximum": 150
+      },
+
+      "length": {
+       "type": "number",
+       "title": "Longitud de corte (mm)",
+       "default": 15,
+       "exclusiveMinimum": 0
+      },
+      "offset": {
+       "type": "number",
+       "title": "Distancia desde extremo (mm, 0 = en el extremo)",
+       "default": 0,
+       "minimum": 0
+      },
+      "clearance": {
+       "type": "number",
+       "title": "Holgura / Tolerancia impresión 3D (mm)",
+       "default": 0,
+       "minimum": 0,
+       "maximum": 2
+      },
+      "angle": {
+       "type": "number",
+       "title": "Ángulo de rotación (°)",
+       "default": 0,
+       "minimum": -360,
+       "maximum": 360
+      },
+      "plane": {
+       "type": "string",
+       "title": "Plano",
+       "enum": ["XY", "XZ", "YZ"],
+       "default": "XY"
+      }
+     }
+    }
+   }
+  ]
+ }
+}
