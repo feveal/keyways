@@ -7,13 +7,22 @@ A native WebAssembly (WASM) plugin for **SolidCraft** that generates standardize
 * **Automatic Face Detection:** Select any cylindrical face (shaft or bore) before running the command to automatically detect the nominal diameter, center axis, axial start position, and feature type (hub vs. shaft).
 * **Parallel Keyways (DIN 6885-1 / ISO 773):**
   * Automatic width (b), height (h), and depth (t₁ / t₂) lookup for diameters from `> 6 mm` to `150 mm`.
+  
+  <img src="images/1.png" alt="DIN 6885-1" width="700">
+  
   * **Shaft keyways:** Milled slot geometry with real B-Rep end fillets (R = b/2). Supports **Form C** (open at the shaft end when `offset = 0`) and **Form A** (rounded on both ends when `offset > 0`).
   * **Hub / Bore keyways:** Through-cut broached keyways for gears, pulleys, and sleeves.
 * **Triangular Splines / Serrations (DIN 5481):**
   * Configurable tooth count (Z), major/minor diameters, and tooth flank angle (60° standard or 90° fine).
+  
+  <img src="images/2.png" alt="DIN 5481" width="700">
+  
 * **Parallel-Sided Rectangular Splines (ISO 14 / DIN 5462):**
   * Built-in standard lookup table for light/medium series (or custom dimensions).
   * Cut using a single exact slot profile replicated via circular pattern to preserve clean B-Rep cylindrical surfaces.
+  
+  <img src="images/3.png" alt="DIN 5462" width="700">
+  
 * **3D Printing Clearance:** Optional radial/width clearance offset for tight or loose fits.
 
 ## Installation
